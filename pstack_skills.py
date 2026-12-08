@@ -118,7 +118,13 @@ class Synced:
     merged: Tuple[str, ...] = ()
     kept: Tuple[str, ...] = ()
     raced: Tuple[str, ...] = ()
+    resolved: Tuple[str, ...] = ()
     up_to_date: bool = False
+
+    @property
+    def wrote(self) -> bool:
+        """Whether the copy or its version changed, which is all a running gateway can see."""
+        return bool(self.updated or self.merged) or self.old != self.new
 
 
 def git_merge3(base: bytes, ours: bytes, theirs: bytes) -> Optional[bytes]:
@@ -195,13 +201,20 @@ class SkillStore:
     def off(self) -> bool:
         return self._switch({Mode.PLUGIN, Mode.PARKED}, {Mode.EDITABLE: lambda: _move(self.live, self.saved)})
 
-    def sync(self, merge: Merge3 = git_merge3) -> Synced:
+    def sync(self, merge: Merge3 = git_merge3, resolved: Collection[str] = ()) -> Synced:
+        """A kept path leaves its base at the plugin tree the copy last matched, so every sync reports it again
+        until the copy can take the plugin's change, or until `resolved` names it and the base takes the plugin's
+        version while the copy keeps its own."""
         self._require_editable()
         with self._locked():
             self._require_editable()
             old = _base_version(self.state_dir / "base.json")
             source, base, live = _read_tree(self.plugin_skills), _read_tree(self.base), _read_tree(self.live)
             steps = _plan(base, source, live, _shape(self.live), merge)
+            unknown = sorted(set(resolved) - {s.path for s in steps if s.action is Action.KEEP})
+            if unknown:
+                raise SkillsError(f"not kept local by this sync: {', '.join(unknown)}; --resolved takes a path that "
+                                  "sync printed after kept local:")
             if not steps and old == self.plugin_version:
                 return Synced(old, self.plugin_version, up_to_date=True)
             done, raced = [], []
@@ -212,12 +225,15 @@ class SkillStore:
                         raced.append(step.path)
                         continue
                     _put(self.live, step.path, step.data, self._mode(step.path))
-                _put(self.base, step.path, source.get(step.path), self._mode(step.path))
+                if step.action is not Action.KEEP or step.path in resolved:
+                    _put(self.base, step.path, source.get(step.path), self._mode(step.path))
                 done.append(step)
             _put(self.state_dir, "base.json", _version_json(self.plugin_version), 0o644)
             picked = {a: tuple(s.path for s in done if s.action is a) for a in Action}
-            return Synced(old, self.plugin_version, picked[Action.TAKE], picked[Action.MERGE], picked[Action.KEEP],
-                          tuple(raced))
+            kept = picked[Action.KEEP]
+            return Synced(old, self.plugin_version, picked[Action.TAKE], picked[Action.MERGE],
+                          tuple(p for p in kept if p not in resolved), tuple(raced),
+                          tuple(p for p in kept if p in resolved))
 
     def _switch(self, done: Collection[Mode], moves: Mapping[Mode, Callable[[], None]]) -> bool:
         if self._next_move(done, moves) is None:
@@ -400,12 +416,14 @@ def _plan(base: Tree, source: Tree, live: Tree, shape: Mapping[str, str], merge:
         s, b, l = source.get(path), base.get(path), live.get(path)
         if s == b:
             continue
-        if _occupied(lambda here: None if here in gone else shape.get(here), path, s is not None):
+        # MATCH first: a copy with no file where the plugin dropped one matches it whatever stands there, and the
+        # base has to drop that file, since a kept path never writes its base.
+        if l == s:
+            steps.append(Step(path, Action.MATCH))
+        elif _occupied(lambda here: None if here in gone else shape.get(here), path, s is not None):
             steps.append(Step(path, Action.KEEP))
         elif l == b:
             steps.append(Step(path, Action.TAKE, s))
-        elif l == s:
-            steps.append(Step(path, Action.MATCH))
         elif s is not None and b is not None and l is not None and (merged := merge(b, l, s)) is not None:
             steps.append(Step(path, Action.MERGE, merged))
         else:

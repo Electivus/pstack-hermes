@@ -88,6 +88,8 @@ In a new session with the copy:
 - A file that both sides changed merges with `git merge-file` when the edits do not overlap.
 - Anything else stays as the copy has it, including a directory, a symlink or a file of yours where the plugin's file would go. sync prints `kept local: <path>` with a `diff` command that compares the plugin's version with yours. When either side has no plain file at that path, it says what each side holds there instead, with the `ls` command that shows it.
 
+A kept file comes up at every sync, because its base stays at the plugin version the copy last matched. It stops coming up once sync can bring the plugin's change in: the copy holds the plugin's file, you undo your edit, or your edit no longer overlaps the plugin's. To keep your version as it is, run `hermes pstack skills sync --resolved <path>` with the path sync printed. sync then counts the plugin's version as matched and leaves your file alone. A sync that only reports kept files writes nothing to the copy and asks no gateway to reload.
+
 A second sync in a row changes nothing. If an agent changes a file that sync is about to write, sync leaves the agent's version, prints `changed during sync, not applied: <path>`, and the next sync takes that file up again.
 
 ### See what the copy changed

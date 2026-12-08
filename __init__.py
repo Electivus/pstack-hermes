@@ -292,10 +292,16 @@ def _render_sync(store: pstack_skills.SkillStore, synced: pstack_skills.Synced,
     lines = [f"synced pstack {synced.old or 'unknown'} -> {synced.new}: {len(synced.updated)} updated, "
              f"{len(synced.merged)} merged, {len(synced.kept)} kept local"]
     lines += [_kept_line(store, path) for path in synced.kept]
+    if synced.kept:
+        lines.append("# sync reports a kept file again until it can apply the plugin's change; "
+                     "hermes pstack skills sync --resolved <path> keeps the copy's version instead")
+    lines += [f"resolved, the copy keeps its version: {path}" for path in synced.resolved]
     lines += [f"changed during sync, not applied: {path}" for path in synced.raced]
     if synced.raced:
         lines.append("# run hermes pstack skills sync again to bring them in")
-    return "\n".join([*lines, *_gateway_lines(reload_answer, "see this sync", open_sessions=False)])
+    if synced.wrote:
+        lines += _gateway_lines(reload_answer, "see this sync", open_sessions=False)
+    return "\n".join(lines)
 
 
 # ── CLI: hermes pstack ... ──────────────────────────────────────────────────────────────────
@@ -353,6 +359,9 @@ def _setup_cli(subparser: argparse.ArgumentParser) -> None:
     p = subs.add_parser("skills", help="Show the skills mode, make an editable copy of pstack's skills (on), "
                                        "bring plugin skill changes into it (sync), or park it (off)")
     p.add_argument("skills_action", nargs="?", default="status", choices=("status", "on", "off", "sync"))
+    p.add_argument("--resolved", action="append", default=[], metavar="PATH",
+                   help="With sync, keep the copy's version of a file that sync keeps local and stop reporting it "
+                        "(repeatable)")
 
 
 def _cli_handler(ctx):
@@ -503,9 +512,11 @@ def _dispatch(ctx, cmd: str | None, args: argparse.Namespace) -> int:
         return 0 if all(r.ok for r in results) else 1
     if cmd == "skills":
         store = _skill_store()
+        if args.resolved and args.skills_action != "sync":
+            raise pstack_skills.SkillsError("--resolved goes with hermes pstack skills sync")
         if args.skills_action == "sync":
-            synced = store.sync()
-            print(_render_sync(store, synced, None if synced.up_to_date else _reload_gateway()))
+            synced = store.sync(resolved=args.resolved)
+            print(_render_sync(store, synced, _reload_gateway() if synced.wrote else None))
             return 0
         changed = {"on": store.on, "off": store.off}.get(args.skills_action, lambda: False)()
         print(_render_skills(ctx, store, args.skills_action, changed, _reload_gateway() if changed else None))
