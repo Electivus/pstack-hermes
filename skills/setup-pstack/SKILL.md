@@ -52,7 +52,7 @@ Probe every spec the user chose with `terminal(command="hermes pstack probe <spe
 
 ### 5. Save
 
-Write the budget and each changed role. Each command overwrites that one setting, so re-runs stay idempotent. Role names are the ones `hermes pstack roles` prints, quoted because several contain spaces or commas.
+Write the budget and each changed role. Each command overwrites that one setting, so re-runs stay idempotent. When the operator submits the form with the role question skipped and other questions answered, save only the answered settings, leave every role as it is, and say so in your reply. Role names are the ones `hermes pstack roles` prints, quoted because several contain spaces or commas.
 
 ```
 hermes pstack budget <unlimited|large|medium|small|default>
