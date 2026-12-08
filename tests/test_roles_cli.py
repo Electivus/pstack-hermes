@@ -30,8 +30,11 @@ GROK = "hermes:xai-oauth/grok-4.7"
 PANEL = [OPUS, SOL, GROK]
 MODELS = {"hardest tasks": [OPUS], "interrogate reviewers": PANEL,
           "arena cross-judge pool": PANEL, "arena runners": [OPUS, GROK]}
-RETIRED_ROLES = ("how explorer", "how explainer", "why investigators", "why synthesizer", "architect runners")
-RETIRED_SAVED = {**{role: [OPUS] for role in RETIRED_ROLES[:-1]}, "architect runners": [OPUS, SOL]}
+RETIRED_ROLES = (
+    "how explorer", "how explainer", "why investigators", "why synthesizer", "architect runners",
+    "reflect tooling", "reflect judgment, divergent, synthesizer",
+)
+RETIRED_SAVED = {**{role: [OPUS] for role in RETIRED_ROLES}, "architect runners": [OPUS, SOL]}
 OPTIONS = [
     {"name": "sonnet", "description": "Everyday work.", "provider": "anthropic", "model": "claude-sonnet-5-5"},
     {"name": "opus", "description": "Hard design work.", "provider": "anthropic", "model": "claude-opus-5-5"},
@@ -458,8 +461,7 @@ class Settings(unittest.TestCase):
         self.assertEqual(cli("roles")[1].splitlines()[0], "# budget: default (session reasoning level)")
         self.assertEqual(self.role_lines(cli), [default_table_line(role, "work_start") for role in (
             "feature, refactoring", "bug-fix", "perf-issue", "hillclimb", "judgment and prose", "hardest tasks",
-            "reflect tooling", "reflect judgment, divergent, synthesizer", "arena runners", "arena cross-judge pool",
-            "swarm workers", "interrogate reviewers")])
+            "arena runners", "arena cross-judge pool", "swarm workers", "interrogate reviewers")])
         for role in CODE_ROLES:
             with self.subTest(role=role):
                 self.assertEqual(cli("roles", "--role", role)[1].splitlines(), [WORK_START_LINE])
@@ -470,12 +472,13 @@ SESSION_ARGS = "provider=xai-oauth model=grok-4.7"
 
 
 RETIRED_LINE = ("# these retired roles still have a saved value, which is ignored: "
-                "how explorer, how explainer, why investigators, why synthesizer, architect runners. "
+                "how explorer, how explainer, why investigators, why synthesizer, architect runners, "
+                "reflect tooling, reflect judgment, divergent, synthesizer. "
                 "Clear each one with hermes pstack unset '<role>'")
 
 
 class RetiredRoles(unittest.TestCase):
-    """No skill spawns on these five roles since the 0.15.49 sync, and a profile can still hold values saved for them."""
+    """No skill spawns on these roles any more, and a profile can still hold values saved for them."""
 
     def saved(self) -> dict:
         return copy.deepcopy({**MODELS, **RETIRED_SAVED})
@@ -489,10 +492,8 @@ class RetiredRoles(unittest.TestCase):
                 self.assertNotIn(role, data["roles"])
                 self.assertNotIn(role, data["dispatch"])
         self.assertNotIn("# these retired roles", table)
-        for role in ("hardest tasks", "reflect tooling", "reflect judgment, divergent, synthesizer"):
-            with self.subTest(kept=role):
-                self.assertIn(role, data["roles"])
-        self.assertEqual(len(data["roles"]), 12)
+        self.assertIn("hardest tasks", data["roles"])
+        self.assertEqual(len(data["roles"]), 10)
 
     def test_no_skill_or_automation_names_a_retired_role(self):
         root = load_plugin().SKILLS_DIR.parent
@@ -538,7 +539,8 @@ class RetiredRoles(unittest.TestCase):
         cli = Cli(self.saved())
         self.assertEqual(cli("unset", "how explorer"), (0, "how explorer: retired, saved value cleared\n"))
         self.assertEqual(cli.ctx.config["models"]["how explorer"], [])
-        self.assertIn("ignored: how explainer, why investigators, why synthesizer, architect runners.", cli("roles")[1])
+        self.assertIn("ignored: how explainer, why investigators, why synthesizer, architect runners, reflect tooling, "
+                      "reflect judgment, divergent, synthesizer.", cli("roles")[1])
         for role in RETIRED_ROLES[1:]:
             self.assertEqual(cli("unset", role)[0], 0)
         self.assertNotIn("# these retired roles", cli("roles")[1])

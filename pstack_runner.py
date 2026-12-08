@@ -54,17 +54,17 @@ ROLES: tuple[str, ...] = (
     "hillclimb",
     "judgment and prose",
     "hardest tasks",
-    "reflect tooling",
-    "reflect judgment, divergent, synthesizer",
     "arena runners",
     "arena cross-judge pool",
     "swarm workers",
     "interrogate reviewers",
 )
-# Roles that no skill spawns on since the 0.15.49 sync. A profile can still hold a value saved for one, and
-# resolve_roles skips it. Only unset accepts the name, to clear that value.
+# Roles that no skill spawns on. Upstream retired the how and why roles in 0.15.42 and the others in 0.15.43. A
+# profile can still hold a value saved for one, and resolve_roles skips it. Only unset accepts the name, to clear
+# that value.
 RETIRED_ROLES: tuple[str, ...] = (
     "how explorer", "how explainer", "why investigators", "why synthesizer", "architect runners",
+    "reflect tooling", "reflect judgment, divergent, synthesizer",
 )
 CODE_ROLES: tuple[str, ...] = ("feature, refactoring", "bug-fix", "perf-issue", "hillclimb", "hardest tasks")
 DEFAULT_ROLES: dict[str, list[str]] = {
