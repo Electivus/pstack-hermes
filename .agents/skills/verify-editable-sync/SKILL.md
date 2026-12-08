@@ -19,14 +19,14 @@ Expect `PASS: 220 upgrades and their retries`. The checker uses Python's standar
 
 In each release, `how/references` can be a file with bytes `A` or `B`. Alternatively, its two leaves, `walkthrough.md` and `steps/one.md`, can each be absent or contain `A` or `B`. Those are 11 file trees. The checker upgrades every old tree to every new tree. When the old tree allows it, it also adds `how/references/lesson.md` to the editable copy before the upgrade.
 
-After one sync, the editable files must match the new release plus the lesson. If the new release puts a file at `how/references`, the lesson takes precedence there. The saved base must match the new release even in that case. A second sync must report the copy up to date and leave both sets of file bytes unchanged.
+After one sync, the editable files must match the new release plus the lesson. If the new release puts a file at `how/references`, the lesson takes precedence there. The saved base must match the new release, except that in that case it keeps the old release at `how/references`, so sync reports that path as kept local again. A second sync must leave both sets of file bytes unchanged and report the copy up to date, or, in that case, report `how/references` kept local again.
 
 This checks regular file paths and contents on one filesystem with one writer. It does not check timestamps, permissions, empty directories, symlinks, simultaneous edits to the same file, interrupted writes, or gateway reloads. It does not prove the result for arbitrary trees.
 
 | File | What to inspect after a change |
 | --- | --- |
-| `pstack_skills.py` | `SkillStore.on` seeds the copy. `SkillStore.sync`, `_plan`, `_gone_after`, `_occupied`, and `_put` decide which files survive, write the copy and base, and determine whether a retry has work. |
-| `__init__.py` | The `skills sync` command calls `store.sync()`. Check that the command still uses the verified path. The checker does not run the CLI. |
+| `pstack_skills.py` | `SkillStore.on` seeds the copy. `SkillStore.sync`, `_plan`, `_gone_after`, `_occupied`, and `_put` decide which files survive, write the copy and base, and determine whether a retry has work. A kept path leaves its base unwritten. |
+| `__init__.py` | The `skills sync` command calls `store.sync()` with the paths of `--resolved`. Check that the command still uses the verified path. The checker does not run the CLI or pass `resolved`. |
 | `README.md` | “Editable skills” defines what an untouched file, a local edit, and a second sync should do. |
 
 Sync commit: `7c34954eac7ad4fd204c78780d0a0ddb09211a81`

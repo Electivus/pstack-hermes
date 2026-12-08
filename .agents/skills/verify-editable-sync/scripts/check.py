@@ -46,16 +46,21 @@ def upgrade(case, old, new, note):
 
     write(case / "v2", SKILL | new)
     store = SkillStore(home, case / "v2", "2")
-    expected = SKILL | new | local
-    if note:
-        expected.pop(PARENT, None)  # A file cannot replace the directory that holds the lesson.
+    expected, base, kept = SKILL | new | local, SKILL | new, ()
+    if note and PARENT in new:
+        # A file cannot replace the directory that holds the lesson, so the base keeps the old release there.
+        expected.pop(PARENT)
+        base.pop(PARENT)
+        kept = (PARENT,)
 
     for step in ("sync", "retry"):
         result = store.sync()
         check_files(f"{step} editable copy", store.live, expected)
-        check_files(f"{step} saved base", store.base, SKILL | new)
-        if step == "retry" and not result.up_to_date:
-            raise AssertionError("retry did not report the copy up to date")
+        check_files(f"{step} saved base", store.base, base)
+        if result.kept != kept:
+            raise AssertionError(f"{step} kept {result.kept!r}, expected {kept!r}")
+        if step == "retry" and result.up_to_date != (not kept):
+            raise AssertionError(f"retry reported up_to_date={result.up_to_date} with kept {kept!r}")
 
 
 def main():
