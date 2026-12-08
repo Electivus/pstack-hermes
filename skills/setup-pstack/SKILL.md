@@ -83,7 +83,7 @@ A runner that a `model_map` option serves gets two lines, worded like `hermes ps
 
 After a provider change, an expired login, or a role that fails to spawn, run `hermes pstack probe --roles` before changing any setting.
 
-Each probe line runs a short real Hermes session, and Hermes keeps it like any other session. Session lists, the Desktop sidebar included, gain one-turn sessions such as "Reply with exactly: PONG". Tell the operator they come from the probe and hold nothing, and that deleting them is their call. Every `hermes pstack run` runner shows up the same way.
+A probe line for an `inherit`, `hermes:` or `session` spec runs a short real Hermes session, and so does each `delegate_task` route line. Hermes keeps it like any other session, so session lists, the Desktop sidebar included, gain one-turn sessions such as "Reply with exactly: PONG". Tell the operator they come from the probe and hold nothing, and that deleting them is their call. A `hermes pstack run` runner on one of those specs shows up the same way. A `codex` or `claude` spec runs that CLI directly, in its probe line and as a runner, so it leaves no Hermes session, and the session id `hermes pstack run` prints for it belongs to that CLI. A runner that fails to launch may leave no session at all.
 
 Settings apply to the next spawn, in this session and later ones. Re-running this skill updates them. The same settings appear in the Hermes desktop app under the pstack plugin's settings.
 
