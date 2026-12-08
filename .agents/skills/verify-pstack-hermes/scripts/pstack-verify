@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2329
+set -euo pipefail
+
+PROFILE="${PSTACK_VERIFY_PROFILE:-pstackverify}"
+MODEL="${PSTACK_VERIFY_MODEL:-grok-4.7}"
+PROVIDER="${PSTACK_VERIFY_PROVIDER:-xai-oauth}"
+
+usage() {
+  cat <<EOF
+usage: pstack-verify <command> [args]
+
+  up [checkout]     create/reuse profile '$PROFILE', point its pstack plugin at <checkout>
+                    (default: the git toplevel of the current directory), take the lock
+  doctor            read-only health check of the profile; exit 1 on any FAIL
+  evidence <name>   create and print <checkout>/.verify-evidence/<UTC stamp>-<name>/
+  down              park an editable skills copy (pstack skills off), reset pstack + delegation
+                    settings in the profile, disable the workstreams plugin there, remove
+                    worktrees and branches that runs created under .verify-evidence/, release
+                    the lock (evidence files stay)
+  destroy           down, then delete the profile itself
+EOF
+}
+
+h() { hermes -p "$PROFILE" "$@"; }
+
+profile_exists() { hermes profile show -- "$PROFILE" >/dev/null 2>&1; }
+
+profile_home() {
+  local path
+  path="$(h config path 2>/dev/null)" || return 1
+  dirname "$path"
+}
+
+has_editable_copy() { [[ -f "$1/skills/pstack/.pstack-edition" && ! -L "$1/skills/pstack" ]]; }
+
+checkout_of() { git -C "${1:-.}" rev-parse --show-toplevel; }
+
+lock_file() { echo "$(profile_home)/pstack-verify.lock"; }
+
+locked_checkout() {
+  local lock
+  lock="$(lock_file)"
+  [[ -f "$lock" ]] && cat "$lock" || true
+}
+
+# noclobber creates the lock with O_EXCL, so of two concurrent `up` runs only one can take it.
+take_lock() {
+  ( set -o noclobber; echo "$1" > "$(lock_file)" ) 2>/dev/null || [[ "$(locked_checkout)" == "$1" ]]
+}
+
+cmd_up() {
+  local checkout
+  checkout="$(cd "$(checkout_of "${1:-.}")" && pwd -P)"
+  [[ -f "$checkout/plugin.yaml" && -f "$checkout/__init__.py" ]] || { echo "not a pstack-hermes checkout: $checkout" >&2; exit 2; }
+  if ! profile_exists; then
+    hermes profile create "$PROFILE" --no-skills --no-alias \
+      --description "Isolated profile for verifying a pstack-hermes checkout." >/dev/null
+  fi
+  local home
+  home="$(profile_home)"
+  if ! take_lock "$checkout"; then
+    echo "profile '$PROFILE' is locked by another checkout: $(locked_checkout)" >&2
+    echo "run 'pstack-verify down' from that checkout first (or wait for its run to finish)" >&2
+    exit 3
+  fi
+  mkdir -p "$home/plugins"
+  ln -sfn "$checkout" "$home/plugins/pstack"
+  h plugins enable pstack >/dev/null 2>&1 || true
+  h config set model.default "$MODEL" >/dev/null
+  h config set model.provider "$PROVIDER" >/dev/null
+  h config set model.base_url "" >/dev/null
+  echo "profile=$PROFILE home=$home checkout=$checkout model=$PROVIDER/$MODEL"
+}
+
+cmd_doctor() {
+  local fail=0 home target checkout version plugins listed held skills
+  ok() { echo "ok   $*"; }
+  bad() { echo "FAIL $*"; fail=1; }
+  check() { local good="$1" badmsg="$2"; shift 2; if "$@"; then ok "$good"; else bad "$badmsg"; fi; }
+  if ! profile_exists; then
+    bad "profile '$PROFILE' does not exist (run: pstack-verify up)"; exit 1
+  fi
+  home="$(profile_home)"
+  target="$(readlink "$home/plugins/pstack" 2>/dev/null || true)"
+  checkout="$(cd "$(checkout_of .)" && pwd -P)"
+  held="$(locked_checkout)"
+  check "plugin link -> $target" "plugin link -> ${target:-missing}, expected $checkout" test "$target" = "$checkout"
+  check "lock held by this checkout" "lock is '${held:-none}', expected $checkout" test "$held" = "$checkout"
+  version="$(sed -n 's/^version: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$checkout/plugin.yaml")"
+  # --plain, because the table truncates the Version column once a plugin with a long Source is installed.
+  plugins="$(h plugins list --plain 2>/dev/null || true)"
+  listed="$(grep -E ' pstack$' <<<"$plugins" || true)"
+  listed_enabled() { [[ "$listed" == enabled* ]]; }
+  listed_version() { [[ "$listed" == *" $version pstack" ]]; }
+  roles_parse() { h pstack roles --json >/dev/null 2>&1; }
+  has_credentials() { grep -q "^$PROVIDER (" <<<"$(h auth list 2>/dev/null)"; }
+  check "pstack enabled in '$PROFILE'" "pstack not enabled in '$PROFILE'" listed_enabled
+  check "loaded version $version" "plugins list does not show checkout version $version" listed_version
+  check "hermes pstack roles --json parses" "hermes pstack roles --json failed" roles_parse
+  check "credentials for $PROVIDER (shared root OAuth)" "no credentials for $PROVIDER" has_credentials
+  skills="$(h pstack skills 2>/dev/null | head -n 1 || true)"
+  echo "${skills:-pstack skills: unknown (hermes pstack skills failed)}"
+  if grep -qE '^enabled .* workstreams$' <<<"$plugins"; then
+    echo "workstreams plugin: enabled"
+  else
+    echo "workstreams plugin: not enabled"
+  fi
+  echo "head $(git -C "$checkout" rev-parse --short HEAD) on $(git -C "$checkout" branch --show-current)"
+  exit "$fail"
+}
+
+cmd_evidence() {
+  local name="${1:?evidence needs a name}" checkout dir
+  checkout="$(checkout_of .)"
+  dir="$checkout/.verify-evidence/$(date -u +%Y%m%dT%H%M%SZ)-$name"
+  mkdir -p "$dir"
+  echo "$dir"
+}
+
+cmd_down() {
+  local checkout wt="" branch="" line
+  checkout="$(cd "$(checkout_of .)" && pwd -P)"
+  if ! take_lock "$checkout"; then
+    echo "lock belongs to $(locked_checkout); refusing to reset it from $checkout" >&2; exit 3
+  fi
+  local home
+  home="$(profile_home)"
+  if has_editable_copy "$home"; then
+    h pstack skills off >/dev/null || echo "pstack skills off failed; the copy stays at $home/skills/pstack" >&2
+  fi
+  # Cleanup writes config directly, so it does not depend on the checkout under test.
+  h config set plugins.entries.pstack.settings.models '{}' >/dev/null
+  h config set plugins.entries.pstack.settings.budget '' >/dev/null
+  h config set delegation.backend default >/dev/null
+  h config set delegation.backends.model_map.options '[]' >/dev/null
+  h config set plugins.entries.pstack.settings.routing true >/dev/null
+  # A reset profile runs session specs one-shot. Disabling fails on a profile that never installed the plugin.
+  h plugins disable workstreams >/dev/null 2>&1 || true
+  # Whole porcelain lines, so a path with spaces stays one path.
+  while IFS= read -r line; do
+    case "$line" in
+      "worktree "*) wt="${line#worktree }"; branch="" ;;
+      "branch refs/heads/"*) branch="${line#branch refs/heads/}" ;;
+      "")
+        if [[ "$wt" == "$checkout/.verify-evidence/"* ]]; then
+          git -C "$checkout" worktree remove --force "$wt"
+          [[ -n "$branch" ]] && git -C "$checkout" branch -D "$branch" >/dev/null
+          echo "removed worktree $wt${branch:+ ($branch)}"
+        fi
+        wt="" ;;
+    esac
+  done < <(git -C "$checkout" worktree list --porcelain; echo)
+  rm -f "$(lock_file)"
+  echo "profile '$PROFILE' reset; evidence kept under $checkout/.verify-evidence/"
+}
+
+cmd_destroy() {
+  cmd_down
+  hermes profile delete --yes "$PROFILE"
+}
+
+case "${1:-}" in
+  up) shift; cmd_up "$@" ;;
+  doctor) cmd_doctor ;;
+  evidence) shift; cmd_evidence "$@" ;;
+  down) cmd_down ;;
+  destroy) cmd_destroy ;;
+  *) usage; exit 2 ;;
+esac

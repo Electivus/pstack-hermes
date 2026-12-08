@@ -1,0 +1,70 @@
+{
+  "components": {
+    "pstack": {
+      "remote": "https://github.com/cursor/plugins",
+      "subdir": "pstack",
+      "sha": "aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb",
+      "version": "0.15.51",
+      "version_from": "plugin.json",
+      "map": {
+        "agents/{name}.md": "skills/{name}/SKILL.md",
+        "automations/benny/skills/{path...}": "skills/{path...}",
+        "README.md": "docs/UPSTREAM-README.md",
+        "skills/{skill}/playbooks/{name}.md": "skills/{skill}/references/playbook-{name}.md"
+      },
+      "exclude": [
+        ".cursor-plugin/",
+        "docs/harness/",
+        "plugin.json"
+      ],
+      "companions": {
+        "automations/benny/templates/": [
+          "automations/benny/blueprints.json"
+        ],
+        "skills/reproduce-and-fix-issues/": [
+          "automations/benny/blueprints.json"
+        ],
+        "skills/triage-issue-reports/": [
+          "automations/benny/blueprints.json"
+        ],
+        "skills/poteto-mode/SKILL.md": [
+          "__init__.py"
+        ]
+      }
+    },
+    "cursor-team-kit": {
+      "remote": "https://github.com/cursor/plugins",
+      "subdir": "cursor-team-kit",
+      "sha": "4dd1d05818d19792e7cd6e818f1667f95f7e1dbe",
+      "map": {
+        "LICENSE": [
+          "skills/deslop/LICENSE",
+          "skills/verify-this/LICENSE"
+        ]
+      },
+      "exclude": [
+        ".cursor-plugin/",
+        "README.md",
+        "agents/",
+        "assets/",
+        "rules/",
+        "skills/check-compiler-errors/",
+        "skills/control-cli/",
+        "skills/control-ui/",
+        "skills/fix-ci/",
+        "skills/fix-merge-conflicts/",
+        "skills/get-pr-comments/",
+        "skills/loop-on-ci/",
+        "skills/make-pr-easy-to-review/",
+        "skills/new-branch-and-pr/",
+        "skills/pr-review-canvas/",
+        "skills/review-and-ship/",
+        "skills/run-smoke-tests/",
+        "skills/thermo-nuclear-code-quality-review/",
+        "skills/weekly-review/",
+        "skills/what-did-i-get-done/",
+        "skills/workflow-from-chats/"
+      ]
+    }
+  }
+}

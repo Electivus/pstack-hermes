@@ -1,0 +1,21 @@
+name: Feature request
+description: Ask for a change in how the port runs pstack on Hermes.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A change to poteto's skills, playbooks or principles themselves belongs upstream in `cursor/plugins`. The port takes it at the next sync.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you cannot do today, and with which Hermes setup.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+    validations:
+      required: true

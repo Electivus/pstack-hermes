@@ -1,0 +1,53 @@
+name: Bug report
+description: The plugin or a skill does not work as the README or the skill says.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove keys, tokens, `config.yaml` contents, transcripts, run briefs and replies, and local paths from everything you paste.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you file
+      options:
+        - label: I reproduced this on the latest `main`.
+          required: true
+        - label: I searched open and closed issues and did not find it.
+          required: true
+  - type: input
+    id: hermes-version
+    attributes:
+      label: Hermes version
+      description: The output of `hermes --version`.
+    validations:
+      required: true
+  - type: input
+    id: plugin-version
+    attributes:
+      label: pstack version
+      description: The `pstack` line of `hermes plugins list --plain`, and whether `hermes pstack skills` says the skills are an editable copy.
+      placeholder: 0.15.51+hermes.8
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Each command or slash command as you typed it.
+    validations:
+      required: true
+  - type: textarea
+    id: seen
+    attributes:
+      label: What you saw
+      description: The output or the agent's step as it happened in your run, as text.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true

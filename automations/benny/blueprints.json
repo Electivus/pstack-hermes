@@ -1,0 +1,92 @@
+[
+  {
+    "key": "benny-triage",
+    "title": "Benny issue triage",
+    "description": "Poll a Slack issue channel and triage each new report with one thread-only verdict, tracker dedupe, and fail-closed ticket creation. Run /pstack:setup-benny first. Set the job's workdir to the checkout afterwards.",
+    "category": "work",
+    "schedule_template": "*/{interval_min} * * * *",
+    "prompt_template": "Benny triage run. Follow the attached pstack:triage-issue-reports skill for this run. Target repository checkout: {repo_path}. Benny configuration: {config_path} (a relative path resolves against the checkout). If the checkout or the configuration is missing, or a required value is still a placeholder, stop with no Slack post and no tracker write. Find new top-level reports in the configured source Slack channel per step 0 of the skill and triage each one. In the source channel, post only thread replies with a nonempty thread timestamp, never a root message. Delegated workers are read-only and never write to Slack. When no report needed triage, reply with only [SILENT].",
+    "slots": [
+      {
+        "name": "repo_path",
+        "type": "text",
+        "label": "Target repository checkout (absolute path)",
+        "default": "/absolute/path/to/target-repo",
+        "help": "A dedicated clone or worktree. After scheduling, also set it as the job's workdir with hermes cron edit <job> --workdir <path>."
+      },
+      {
+        "name": "config_path",
+        "type": "text",
+        "label": "Benny configuration file",
+        "default": ".hermes/benny/configuration.yaml",
+        "help": "Relative to the checkout, or absolute."
+      },
+      {
+        "name": "interval_min",
+        "type": "enum",
+        "label": "Poll every how many minutes?",
+        "default": "5",
+        "options": ["2", "3", "5", "10", "15", "30"],
+        "strict": true,
+        "help": "Minutes between polls of the source channel."
+      },
+      {
+        "name": "deliver",
+        "type": "enum",
+        "label": "Where should run summaries go?",
+        "default": "local",
+        "options": ["local"],
+        "strict": false,
+        "help": "local keeps run output in Hermes. Never pick the source Slack channel, because a cron delivery is a root message."
+      }
+    ],
+    "deliver_default": "local",
+    "skills": ["pstack:triage-issue-reports"],
+    "tags": ["benny", "slack", "triage", "issues"]
+  },
+  {
+    "key": "benny-reproduce",
+    "title": "Benny reproduce and fix",
+    "description": "Poll a Slack issue channel for reports Benny triage marked as bugs, reproduce each through a configured app-control adapter, verify existing fixes, and open a bounded draft pull request only after before-and-after proof. Run /pstack:setup-benny first.",
+    "category": "work",
+    "schedule_template": "*/{interval_min} * * * *",
+    "prompt_template": "Benny reproduce-and-fix run. Follow the attached pstack:reproduce-and-fix-issues skill for this run. Target repository checkout: {repo_path}. Benny configuration: {config_path} (a relative path resolves against the checkout). If the checkout, the configuration, the control-adapter skill, or the completed feature map is missing, stop with no Slack post. Per step 0 of the skill, take the oldest report in the configured source Slack channel that carries a trusted bug or performance verdict and has no ledger entry, and handle only that one. Build, reproduce, and fix in a fresh git worktree of the default branch, never in the checkout itself. In the source channel, post only thread replies with a nonempty thread timestamp, never a root message. Open draft pull requests only. Never merge or deploy. Delegated workers are read-only and never write to Slack. When no report was ready, reply with only [SILENT].",
+    "slots": [
+      {
+        "name": "repo_path",
+        "type": "text",
+        "label": "Target repository checkout (absolute path)",
+        "default": "/absolute/path/to/target-repo",
+        "help": "A dedicated clone or worktree. After scheduling, also set it as the job's workdir with hermes cron edit <job> --workdir <path>."
+      },
+      {
+        "name": "config_path",
+        "type": "text",
+        "label": "Benny configuration file",
+        "default": ".hermes/benny/configuration.yaml",
+        "help": "Relative to the checkout, or absolute."
+      },
+      {
+        "name": "interval_min",
+        "type": "enum",
+        "label": "Poll every how many minutes?",
+        "default": "10",
+        "options": ["5", "10", "15", "20", "30"],
+        "strict": true,
+        "help": "Minutes between polls. A run never overlaps the previous one."
+      },
+      {
+        "name": "deliver",
+        "type": "enum",
+        "label": "Where should run summaries go?",
+        "default": "local",
+        "options": ["local"],
+        "strict": false,
+        "help": "local keeps run output in Hermes. Never pick the source Slack channel, because a cron delivery is a root message."
+      }
+    ],
+    "deliver_default": "local",
+    "skills": ["pstack:reproduce-and-fix-issues"],
+    "tags": ["benny", "slack", "bugs", "pull-requests"]
+  }
+]

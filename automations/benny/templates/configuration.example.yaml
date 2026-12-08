@@ -1,0 +1,106 @@
+schema_version: 1
+
+# Copy into the target repository, for example .hermes/benny/configuration.yaml.
+# Secret values never go here. They live in $HERMES_HOME/.env or a secret source.
+
+automations:
+  # Hermes cron job names. Each run keeps its ledger at
+  # $HERMES_HOME/benny/<name>.jsonl, outside the repository.
+  triage_name: "benny-triage"
+  reproduce_name: "benny-reproduce"
+
+slack:
+  source_channel_id: "SOURCE_CHANNEL_ID"
+  operations_channel_id: ""
+  # Slack user ID of the bot that posts verdicts. With hermes-send posts, the
+  # Hermes Slack app's bot user.
+  triage_identity_user_id: "TRIAGE_IDENTITY_USER_ID"
+  # A Slack connector or MCP tool found with tool_search, or "slack-web-api"
+  # (conversations.history, conversations.replies, chat.getPermalink) with the
+  # token named in optional_bot_token_env.
+  read_action: "configured-slack-read-action"
+  # "hermes-send" posts through the Hermes Slack gateway credentials:
+  # hermes send --to slack:<channel_id>:<thread_ts>
+  thread_post_action: "hermes-send"
+  file_download_action: "configured-slack-file-download-action"
+  # hermes send cannot edit. Use a connector or MCP tool, "slack-web-api"
+  # (chat.update), or "" to post status changes as operations-thread replies.
+  operations_edit_action: "configured-slack-edit-action"
+  prefer_gateway_actions: true
+  # Name only. List it under terminal.env_passthrough in the profile's
+  # config.yaml so the job's terminal receives it.
+  optional_bot_token_env: "BENNY_SLACK_BOT_TOKEN"
+  allow_source_root_posts: false
+  allow_worker_slack_writes: false
+
+repository:
+  url: "https://github.com/example-org/example-repo"
+  default_branch: "main"
+  pull_request_action: "gh pr create --draft"
+  pull_request_url_format: "https://github.com/{owner}/{repo}/pull/{number}"
+  draft_only: true
+
+tracker:
+  type: "linear"
+  # A skill, or connector or MCP tools found with tool_search.
+  adapter_skill_name: "issue-tracker-adapter-placeholder"
+  team: "team-placeholder"
+  project: "project-placeholder"
+  labels:
+    bug: "bug-label-placeholder"
+    performance: "performance-label-placeholder"
+    intake: "intake-label-placeholder"
+    needs_repro: "needs-repro-label-placeholder"
+  status: "intake-status-placeholder"
+  source_link_title: "Slack report"
+  require_compensation_action: true
+
+routing:
+  map_path: ".hermes/benny/routing.md"
+  owner_pings_default: false
+  allow_feature_owner_ping: false
+  allow_confirmed_regression_author_ping: false
+
+control:
+  # A project skill in the target repository (.agents/skills/ or
+  # .hermes/skills/) or a user skill in the jobs' profile.
+  skill_name: "control-target-app"
+  feature_map_path: ".hermes/benny/feature-map.md"
+  environment: "safe-test-environment-placeholder"
+  artifact_directory: "/tmp/benny-artifacts"
+  artifact_retention_hours: 24
+
+verdict_markers:
+  bug: "[benny:bug]"
+  performance: "[benny:performance]"
+  other: "[benny:other]"
+  tracker_attribute: "tracker"
+
+status_emoji:
+  seen: "👀"
+  reproducing: "🔎"
+  reproduced: "✅"
+  could_not_reproduce: "⚪"
+  blocked: "⛔"
+  fixing: "🛠️"
+  fix_failed: "❌"
+  pull_request_opened: "🔗"
+
+budgets:
+  intake_lookback_hours: 24
+  poll_seconds: 45
+  verdict_wait_minutes: 45
+  triage_follow_up_minutes: 10
+  triage_total_minutes: 30
+  repro_minutes: 60
+  rejection_window_minutes: 10
+  fix_minutes: 90
+  operations_follow_up_minutes: 45
+
+models:
+  # No model names here. A cron job runs on its pin (set by the user with
+  # `hermes cron edit <job> --provider <provider> --model <model>` or --pin),
+  # else cron.model, else the main model. Delegates run on pstack roles
+  # (`hermes pstack roles`).
+  code_role: "bug-fix"
+  media_review_role: "judgment and prose"

@@ -1,0 +1,34 @@
+name: pstack
+version: "0.15.51+hermes.8"
+manifest_version: 2
+api_version: 1
+description: "poteto's engineering-rigor stack (playbooks, principles, multi-model review), ported from Cursor's pstack to Hermes. Skills load as pstack:<name>; start with /pstack:poteto-mode."
+author: "Lauren Tan (poteto, upstream pstack) / Calixto (manoelcalixto, Hermes port)"
+license: MIT
+homepage: https://github.com/Electivus/pstack-hermes
+tags: [skills, workflow, code-review, engineering, subagents]
+provides_tools: []
+provides_hooks: []
+config_schema:
+  routing:
+    type: bool
+    default: true
+    label: Routing hint
+    description: Add a short system-prompt section telling the agent when to load pstack:poteto-mode.
+  index:
+    type: str
+    choices: [entry, all]
+    default: entry
+    label: Skill index
+    description: "entry lists only poteto-mode and setup-pstack in the skill index; all lists every pstack skill (plugin mode only; no effect on an editable copy)."
+  budget:
+    type: str
+    choices: ["", unlimited, large, medium, small]
+    default: ""
+    label: Reasoning budget
+    description: Default effort for runner specs without @effort (unlimited=max, large=xhigh, medium=high, small=medium).
+  models:
+    type: dict
+    default: {}
+    label: Role runners
+    description: "Role -> list of runner specs. Write with `hermes pstack set <role> <spec>...` or /pstack:setup-pstack."
