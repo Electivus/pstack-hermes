@@ -42,6 +42,8 @@ OPEN_SESSIONS = "# open sessions keep the skills they loaded at start"
 RELOADED_ON = ["# the running gateway reloaded pstack: new sessions use the copy", OPEN_SESSIONS]
 RELOADED_OFF = ["# the running gateway reloaded pstack: new sessions use the plugin skills", OPEN_SESSIONS]
 INDEX_NOTE = "# index: entry has no effect on the copy; every pstack skill is listed"
+KEPT_HINT = ("# sync reports a kept file again until it can apply the plugin's change; "
+             "hermes pstack skills sync --resolved <path> keeps the copy's version instead")
 
 
 def write_tree(root: Path, files: dict[str, str]) -> None:
@@ -305,6 +307,14 @@ class Sync(SkillsCase):
             return f"kept local: {rel} (compare: diff {self.source}/{rel} {self.live}/{rel})"
         return f"kept local: {rel} (copy: {copy or f'{self.live}/{rel}'}; plugin: {plugin or f'{self.source}/{rel}'})"
 
+    def again(self, *kept: str) -> list[str]:
+        return [f"synced pstack {V2} -> {V2}: 0 updated, 0 merged, {len(kept)} kept local", *kept, KEPT_HINT]
+
+    def conflict(self) -> None:
+        self.edit("how/SKILL.md", "three", "three (lesson)")
+        self.edit("how/SKILL.md", "three", "three (plugin)", root=self.source)
+        self.assertEqual(self.skills("sync"), [self.synced(0, 0, 1), self.kept("how/SKILL.md"), KEPT_HINT, NO_GATEWAY])
+
     def test_untouched_files_take_the_plugin_version(self):
         write_tree(self.source, {"how/references/walkthrough.md": "walk v2\n", "arena/SKILL.md": "# Arena\n"})
         self.assertEqual(self.skills("sync"), [self.synced(2, 0, 0), NO_GATEWAY])
@@ -326,20 +336,72 @@ class Sync(SkillsCase):
         self.edit("how/SKILL.md", "three", "three (plugin)", root=self.source)
         self.assertEqual(self.skills("sync"), [
             self.synced(0, 0, 1),
-            f"kept local: how/SKILL.md (compare: diff {self.source}/how/SKILL.md {self.live}/how/SKILL.md)", NO_GATEWAY])
+            f"kept local: how/SKILL.md (compare: diff {self.source}/how/SKILL.md {self.live}/how/SKILL.md)", KEPT_HINT,
+            NO_GATEWAY])
         self.assertEqual((self.live / "how/SKILL.md").read_text(), HOW.replace("three", "three (lesson)"))
         self.assertFalse(any(b"<<<<<<<" in data for data in snapshot(self.live).values()))
+        before = snapshot(self.home)
+        self.assertEqual(self.skills("sync"), self.again(self.kept("how/SKILL.md")))
+        self.assertEqual(snapshot(self.home), before)
+
+    def test_a_kept_file_comes_up_until_the_copy_takes_the_plugin_change(self):
+        self.conflict()
+        self.edit("how/SKILL.md", "three (lesson)", "three (plugin)")
+        self.assertEqual(self.skills("sync"), [f"synced pstack {V2} -> {V2}: 0 updated, 0 merged, 0 kept local"])
         self.assertEqual(self.skills("sync"), [f"pstack skills: the copy already matches pstack {V2}"])
+        self.assertEqual(self.skills(), [self.editable_head(version=V2), *EDITABLE_CONTRACT])
+
+    def test_a_kept_file_the_copy_reverts_takes_the_plugin_version(self):
+        self.conflict()
+        self.edit("how/SKILL.md", "three (lesson)", "three")
+        self.assertEqual(self.skills("sync"), [f"synced pstack {V2} -> {V2}: 1 updated, 0 merged, 0 kept local",
+                                               NO_GATEWAY])
+        self.assertEqual((self.live / "how/SKILL.md").read_text(), HOW.replace("three", "three (plugin)"))
+        self.assertEqual(self.skills("sync"), [f"pstack skills: the copy already matches pstack {V2}"])
+
+    def test_resolved_keeps_the_copy_and_ends_the_report(self):
+        self.conflict()
+        resolved = HOW.replace("three", "three (plugin) (lesson)")
+        (self.live / "how/SKILL.md").write_text(resolved)
+        self.assertEqual(self.skills("sync"), self.again(self.kept("how/SKILL.md")))
+        self.assertEqual(self.skills("sync", "--resolved", "how/SKILL.md"), [
+            f"synced pstack {V2} -> {V2}: 0 updated, 0 merged, 0 kept local",
+            "resolved, the copy keeps its version: how/SKILL.md"])
+        self.assertEqual((self.live / "how/SKILL.md").read_text(), resolved)
+        self.assertEqual(self.skills("sync"), [f"pstack skills: the copy already matches pstack {V2}"])
+        self.plugin.VERSION = V3 = "3.0.0+hermes.1"
+        self.edit("how/SKILL.md", "# How", "# How (plugin)", root=self.source)
+        self.assertEqual(self.skills("sync"), [f"synced pstack {V2} -> {V3}: 0 updated, 1 merged, 0 kept local",
+                                               NO_GATEWAY])
+        self.assertEqual((self.live / "how/SKILL.md").read_text(), resolved.replace("# How", "# How (plugin)"))
+
+    def test_resolved_refuses_a_path_this_sync_does_not_keep(self):
+        self.conflict()
+        before = snapshot(self.home)
+        walk = "how/references/walkthrough.md"
+        self.assertIn(walk, self.refused("sync", "--resolved", walk))
+        self.assertIn("--resolved", self.refused("status", "--resolved", "how/SKILL.md"))
+        self.assertEqual(snapshot(self.home), before)
+        self.assertEqual(self.skills("sync"), self.again(self.kept("how/SKILL.md")))
+
+    def test_a_later_release_does_not_merge_over_a_plugin_change_the_copy_kept_out(self):
+        self.conflict()
+        self.plugin.VERSION = V3 = "3.0.0+hermes.1"
+        self.edit("how/SKILL.md", "# How", "# How (plugin)", root=self.source)
+        self.assertEqual(self.skills("sync"), [f"synced pstack {V2} -> {V3}: 0 updated, 0 merged, 1 kept local",
+                                               self.kept("how/SKILL.md"), KEPT_HINT, NO_GATEWAY])
+        self.assertEqual((self.live / "how/SKILL.md").read_text(), HOW.replace("three", "three (lesson)"))
 
     def test_a_dropped_file_goes_unless_the_copy_edited_it(self):
         self.edit("how/references/walkthrough.md", "walk", "walk (lesson)")
         shutil.rmtree(self.source / "why")
         (self.source / "how/references/walkthrough.md").unlink()
         self.assertEqual(self.skills("sync"), [
-            self.synced(1, 0, 1), self.kept("how/references/walkthrough.md", plugin="dropped"), NO_GATEWAY])
+            self.synced(1, 0, 1), self.kept("how/references/walkthrough.md", plugin="dropped"), KEPT_HINT, NO_GATEWAY])
         self.assertFalse((self.live / "why").exists())
         self.assertEqual((self.live / "how/references/walkthrough.md").read_text(), "walk (lesson)\n")
-        self.assertIn("added: how/references/walkthrough.md", self.skills())
+        self.assertIn("edited: how/references/walkthrough.md", self.skills())
+        self.assertEqual(self.skills("sync"), self.again(self.kept("how/references/walkthrough.md", plugin="dropped")))
 
     def test_a_second_sync_changes_nothing(self):
         write_tree(self.source, {"how/references/walkthrough.md": "walk v2\n"})
@@ -394,21 +456,19 @@ class Sync(SkillsCase):
         lines = self.skills("sync")
         self.assertTrue(link.is_symlink(), "sync replaced the copy's symlink")
         self.assertEqual((os.readlink(link), outside.read_text()), (str(outside), "mine\n"))
-        self.assertEqual(lines, [self.synced(0, 0, 1),
-                                 self.kept("how/lesson.md", copy=f"a symlink, ls -l {self.live}/how/lesson.md"),
-                                 NO_GATEWAY])
-        self.assertEqual(self.skills("sync"), [f"pstack skills: the copy already matches pstack {V2}"])
+        kept = self.kept("how/lesson.md", copy=f"a symlink, ls -l {self.live}/how/lesson.md")
+        self.assertEqual(lines, [self.synced(0, 0, 1), kept, KEPT_HINT, NO_GATEWAY])
+        self.assertEqual(self.skills("sync"), self.again(kept))
 
     def test_a_directory_in_the_copy_where_the_plugin_adds_a_file_is_kept(self):
         write_tree(self.live, {"how/lesson.md/notes.md": "mine\n"})
         write_tree(self.source, {"how/lesson.md": "plugin lesson\n"})
         before = snapshot(self.live / "how/lesson.md")
-        self.assertEqual(self.skills("sync"), [
-            self.synced(0, 0, 1), self.kept("how/lesson.md", copy=f"a directory, ls -lR {self.live}/how/lesson.md"),
-            NO_GATEWAY])
+        kept = self.kept("how/lesson.md", copy=f"a directory, ls -lR {self.live}/how/lesson.md")
+        self.assertEqual(self.skills("sync"), [self.synced(0, 0, 1), kept, KEPT_HINT, NO_GATEWAY])
         self.assertTrue((self.live / "how/lesson.md").is_dir())
         self.assertEqual(snapshot(self.live / "how/lesson.md"), before)
-        self.assertEqual(self.skills("sync"), [f"pstack skills: the copy already matches pstack {V2}"])
+        self.assertEqual(self.skills("sync"), self.again(kept))
 
     def test_sync_writes_nothing_through_a_symlinked_directory_in_the_copy(self):
         outside = self.tmp / "outside"
@@ -420,7 +480,8 @@ class Sync(SkillsCase):
         self.assertTrue((self.live / "how/notes").is_symlink())
         self.assertEqual(lines, [
             self.synced(0, 0, 1),
-            self.kept("how/notes/new.md", copy=f"a symlink at how/notes, ls -l {self.live}/how/notes"), NO_GATEWAY])
+            self.kept("how/notes/new.md", copy=f"a symlink at how/notes, ls -l {self.live}/how/notes"), KEPT_HINT,
+            NO_GATEWAY])
 
     def test_the_plugin_can_turn_a_file_into_a_directory(self):
         (self.source / "how/references/walkthrough.md").unlink()
@@ -439,32 +500,29 @@ class Sync(SkillsCase):
         self.edit("how/references/walkthrough.md", "walk", "walk (lesson)")
         shutil.rmtree(self.source / "how/references")
         write_tree(self.source, {"how/references": "now a file\n"})
-        self.assertEqual(self.skills("sync"), [
-            self.synced(0, 0, 2),
-            self.kept("how/references/walkthrough.md",
-                      plugin=f"a file at how/references, ls -l {self.source}/how/references"),
-            self.kept("how/references", copy=f"a directory, ls -lR {self.live}/how/references"), NO_GATEWAY])
+        kept = (self.kept("how/references/walkthrough.md",
+                          plugin=f"a file at how/references, ls -l {self.source}/how/references"),
+                self.kept("how/references", copy=f"a directory, ls -lR {self.live}/how/references"))
+        self.assertEqual(self.skills("sync"), [self.synced(0, 0, 2), *kept, KEPT_HINT, NO_GATEWAY])
         self.assertEqual((self.live / "how/references/walkthrough.md").read_text(), "walk (lesson)\n")
-        self.assertEqual(self.skills("sync"), [f"pstack skills: the copy already matches pstack {V2}"])
+        self.assertEqual(self.skills("sync"), self.again(*kept))
 
     def test_a_directory_the_plugin_turns_into_a_file_stays_when_the_copy_added_a_file_in_it(self):
         write_tree(self.live, {"how/references/mine.md": "mine\n"})
         shutil.rmtree(self.source / "how/references")
         write_tree(self.source, {"how/references": "now a file\n"})
-        self.assertEqual(self.skills("sync"), [
-            self.synced(1, 0, 1), self.kept("how/references", copy=f"a directory, ls -lR {self.live}/how/references"),
-            NO_GATEWAY])
+        kept = self.kept("how/references", copy=f"a directory, ls -lR {self.live}/how/references")
+        self.assertEqual(self.skills("sync"), [self.synced(1, 0, 1), kept, KEPT_HINT, NO_GATEWAY])
         self.assertEqual(snapshot(self.live / "how/references"), {"mine.md": b"mine\n"})
-        self.assertEqual(self.skills("sync"), [f"pstack skills: the copy already matches pstack {V2}"])
+        self.assertEqual(self.skills("sync"), self.again(kept))
 
     def assert_untracked_entry_keeps_the_directory(self, make) -> None:
         make(self.live / "how/references")
         shutil.rmtree(self.source / "how/references")
         write_tree(self.source, {"how/references": "now a file\n"})
-        self.assertEqual(self.skills("sync"), [
-            self.synced(1, 0, 1), self.kept("how/references", copy=f"a directory, ls -lR {self.live}/how/references"),
-            NO_GATEWAY])
-        self.assertEqual(self.skills("sync"), [f"pstack skills: the copy already matches pstack {V2}"])
+        kept = self.kept("how/references", copy=f"a directory, ls -lR {self.live}/how/references")
+        self.assertEqual(self.skills("sync"), [self.synced(1, 0, 1), kept, KEPT_HINT, NO_GATEWAY])
+        self.assertEqual(self.skills("sync"), self.again(kept))
 
     def test_a_dotfile_keeps_a_directory_the_plugin_turns_into_a_file(self):
         self.assert_untracked_entry_keeps_the_directory(lambda d: (d / ".DS_Store").write_text("finder\n"))
@@ -475,21 +533,30 @@ class Sync(SkillsCase):
     def test_a_file_the_copy_added_where_the_plugin_adds_a_directory_is_kept(self):
         write_tree(self.live, {"how/extra": "mine\n"})
         write_tree(self.source, {"how/extra/y.md": "plugin\n"})
-        self.assertEqual(self.skills("sync"), [
-            self.synced(0, 0, 1), self.kept("how/extra/y.md", copy=f"a file at how/extra, ls -l {self.live}/how/extra"),
-            NO_GATEWAY])
+        kept = self.kept("how/extra/y.md", copy=f"a file at how/extra, ls -l {self.live}/how/extra")
+        self.assertEqual(self.skills("sync"), [self.synced(0, 0, 1), kept, KEPT_HINT, NO_GATEWAY])
         self.assertEqual((self.live / "how/extra").read_text(), "mine\n")
-        self.assertEqual(self.skills("sync"), [f"pstack skills: the copy already matches pstack {V2}"])
+        self.assertEqual(self.skills("sync"), self.again(kept))
 
     def test_a_file_the_plugin_turns_into_a_directory_stays_when_the_copy_edited_it(self):
         walk = "how/references/walkthrough.md"
         self.edit(walk, "walk", "walk (lesson)")
         (self.source / walk).unlink()
         write_tree(self.source, {f"{walk}/steps.md": "step\n"})
-        self.assertEqual(self.skills("sync"), [
-            self.synced(0, 0, 2), self.kept(walk, plugin=f"a directory, ls -lR {self.source}/{walk}"),
-            self.kept(f"{walk}/steps.md", copy=f"a file at {walk}, ls -l {self.live}/{walk}"), NO_GATEWAY])
+        kept = (self.kept(walk, plugin=f"a directory, ls -lR {self.source}/{walk}"),
+                self.kept(f"{walk}/steps.md", copy=f"a file at {walk}, ls -l {self.live}/{walk}"))
+        self.assertEqual(self.skills("sync"), [self.synced(0, 0, 2), *kept, KEPT_HINT, NO_GATEWAY])
         self.assertEqual((self.live / walk).read_text(), "walk (lesson)\n")
+        self.assertEqual(self.skills("sync"), self.again(*kept))
+
+    def test_a_file_both_sides_turned_into_a_directory_takes_the_plugin_files(self):
+        walk = "how/references/walkthrough.md"
+        (self.live / walk).unlink()
+        write_tree(self.live, {f"{walk}/mine.md": "mine\n"})
+        (self.source / walk).unlink()
+        write_tree(self.source, {f"{walk}/steps.md": "step\n"})
+        self.assertEqual(self.skills("sync"), [self.synced(1, 0, 0), NO_GATEWAY])
+        self.assertEqual(snapshot(self.live / walk), {"mine.md": b"mine\n", "steps.md": b"step\n"})
         self.assertEqual(self.skills("sync"), [f"pstack skills: the copy already matches pstack {V2}"])
 
     def test_a_file_both_sides_dropped_under_a_file_of_the_copy_is_not_reported(self):
@@ -521,7 +588,7 @@ class Sync(SkillsCase):
         (self.live / "how/references/walkthrough.md").unlink()
         write_tree(self.source, {"how/references/walkthrough.md": "walk v2\n"})
         self.assertEqual(self.skills("sync"), [
-            self.synced(0, 0, 1), self.kept("how/references/walkthrough.md", copy="deleted"), NO_GATEWAY])
+            self.synced(0, 0, 1), self.kept("how/references/walkthrough.md", copy="deleted"), KEPT_HINT, NO_GATEWAY])
         self.assertFalse((self.live / "how/references/walkthrough.md").exists())
 
     def test_a_symlink_made_during_sync_is_left_alone(self):
@@ -718,6 +785,19 @@ class GatewayReload(SkillsCase):
         self.assertEqual(self.skills("sync"), [f"synced pstack {V2} -> 3.0.0+hermes.1: 0 updated, 0 merged, "
                                                "0 kept local", reloaded])
         self.assertEqual(self.gateway.calls, 3)
+
+    def test_a_sync_that_only_reports_kept_files_asks_no_gateway(self):
+        self.skills("on")
+        self.edit("how/SKILL.md", "three", "three (lesson)")
+        self.edit("how/SKILL.md", "three", "three (plugin)", root=self.source)
+        self.plugin.VERSION = V2
+        self.gateway.answer = RELOADED
+        self.assertEqual(self.skills("sync")[-1], "# the running gateway reloaded pstack: new sessions see this sync")
+        self.assertEqual(self.gateway.calls, 2)
+        self.assertEqual(self.skills("sync")[-1], KEPT_HINT)
+        self.assertEqual(self.skills("sync", "--resolved", "how/SKILL.md")[-1],
+                         "resolved, the copy keeps its version: how/SKILL.md")
+        self.assertEqual(self.gateway.calls, 2)
 
     def test_a_command_that_changes_nothing_asks_no_gateway(self):
         self.skills()
