@@ -100,6 +100,13 @@ class ApplyRepoPolicy(unittest.TestCase):
         contexts = [c["context"] for c in checks["parameters"]["required_status_checks"]]
         self.assertEqual(contexts, ["python", "scripts", "check-forbidden"])
 
+    def test_shipped_policy_keeps_the_head_branch_after_a_merge(self):
+        proc, calls = self.run_apply(json.loads(POLICY.read_text(encoding="utf-8")), visibility="public")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        patches = [json.loads(c["body"]) for c in calls if c["argv"][2:4] == ["PATCH", "repos/owner/repo"]]
+        self.assertEqual(len(patches), 1)
+        self.assertIs(patches[0]["delete_branch_on_merge"], False)
+
 
 if __name__ == "__main__":
     unittest.main()
