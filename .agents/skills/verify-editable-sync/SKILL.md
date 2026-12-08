@@ -29,12 +29,10 @@ This checks regular file paths and contents on one filesystem with one writer. I
 | `__init__.py` | The `skills sync` command calls `store.sync()` with the paths of `--resolved`. Check that the command still uses the verified path. The checker does not run the CLI or pass `resolved`. |
 | `README.md` | “Editable skills” defines what an untouched file, a local edit, and a second sync should do. |
 
-Sync commit: `7c34954eac7ad4fd204c78780d0a0ddb09211a81`
-
 ## Read a failure or update the check
 
 The failure names the old and new plugin files, whether the copy had a lesson, and which result differed. Compare that result with the README promise. If a valid upgrade loses a file, report the sequence and the missing file. If the setup cannot occur, correct the case. Change the expected files only for a documented change in behavior.
 
 For a negative control, copy `pstack_skills.py` and this skill into a scratch directory, keeping their repository-relative paths. In the scratch copy of `_plan`, reverse the deletion-first sort key from `(p in source, p)` to `(p not in source, p)`. Run the same command there. The old file `how/references` blocks a write to `how/references/steps/one.md`. Sync then drops the old file, leaving the new one missing. Restore the intact module and rerun. Require both the missing-file failure and the restored pass.
 
-Compare the files in the table against the sync commit, including uncommitted changes. Advance the sync commit only after checking that the skill still describes those files at the new commit and rerunning both controls. For changes that skipped this check, use `/pstack:maintain-formal-verification-skill`.
+For changes that skipped this check, use `/pstack:maintain-formal-verification-skill`.
