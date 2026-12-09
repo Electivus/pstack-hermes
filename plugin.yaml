@@ -1,5 +1,5 @@
 name: pstack
-version: "0.15.51+hermes.12"
+version: "0.15.51+hermes.13"
 manifest_version: 2
 api_version: 1
 description: "poteto's engineering-rigor stack (playbooks, principles, multi-model review), ported from Cursor's pstack to Hermes. Skills load as pstack:<name>; start with /pstack:poteto-mode."
